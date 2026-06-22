@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PlatformSummaryGrid } from "./platform-summary-grid";
+import { BulkImportControls } from "./bulk-import-controls";
 import { PassFailTrendChart, BugTrendChart } from "@/components/charts/trend-charts";
 
 import { reportSchema, type ReportInput } from "@/lib/validators";
@@ -45,6 +46,8 @@ type Props = {
   initial?: Partial<ReportInput> & { id?: string };
   reportId?: string;
   trend: DailyTrendPoint[];
+  appId?: string;
+  basePath?: string;
 };
 
 const PRIORITIES: BugPriority[] = ["P0", "P1", "P2", "P3", "P4"];
@@ -76,7 +79,7 @@ function defaultValues(initial?: Partial<ReportInput>): ReportInput {
   };
 }
 
-export function ReportForm({ initial, reportId, trend }: Props) {
+export function ReportForm({ initial, reportId, trend, appId, basePath = "/reports" }: Props) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState<"none" | "draft" | "publish">("none");
 
@@ -114,7 +117,8 @@ export function ReportForm({ initial, reportId, trend }: Props) {
     setSubmitting(status === "DRAFT" ? "draft" : "publish");
     try {
       const payload = { ...values, status };
-      const res = await fetch(reportId ? `/api/reports/${reportId}` : "/api/reports", {
+      const createUrl = appId ? `/api/apps/${appId}/reports` : "/api/reports";
+      const res = await fetch(reportId ? `/api/reports/${reportId}` : createUrl, {
         method: reportId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -125,7 +129,7 @@ export function ReportForm({ initial, reportId, trend }: Props) {
       }
       const json = await res.json();
       const id = json.id ?? reportId;
-      router.push(`/reports/${id}`);
+      router.push(`${basePath}/${id}`);
       router.refresh();
     } catch (err) {
       console.error(err);
@@ -211,26 +215,33 @@ export function ReportForm({ initial, reportId, trend }: Props) {
             <CardTitle>New bugs logged today</CardTitle>
             <CardDescription>Bugs filed during this reporting day.</CardDescription>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              bugs.append({
-                jiraId: "",
-                title: "",
-                status: "Open",
-                priority: "P3",
-                epvFlag: false,
-                platform: null,
-                isNewToday: true,
-                owner: "",
-              })
-            }
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Add bug
-          </Button>
+          <div className="flex items-start gap-2">
+            <BulkImportControls
+              kind="bugs"
+              label="bugs"
+              onImported={(rows) => bugs.append(rows)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                bugs.append({
+                  jiraId: "",
+                  title: "",
+                  status: "Open",
+                  priority: "P3",
+                  epvFlag: false,
+                  platform: null,
+                  isNewToday: true,
+                  owner: "",
+                })
+              }
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Add bug
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
           {bugs.fields.length === 0 && <Empty text="No bugs added yet." />}
@@ -247,9 +258,16 @@ export function ReportForm({ initial, reportId, trend }: Props) {
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle>Device configurations</CardTitle>
-          <CardDescription>Hardware/OS configurations exercised today.</CardDescription>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle>Device configurations</CardTitle>
+            <CardDescription>Hardware/OS configurations exercised today.</CardDescription>
+          </div>
+          <BulkImportControls
+            kind="devices"
+            label="device configs"
+            onImported={(rows) => devices.append(rows)}
+          />
         </CardHeader>
         <CardContent>
           <Table>
@@ -325,24 +343,31 @@ export function ReportForm({ initial, reportId, trend }: Props) {
             <CardTitle>Detailed test results</CardTitle>
             <CardDescription>Per platform outcomes drive the platform summary automatically.</CardDescription>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              tests.append({
-                testcaseId: "",
-                testcaseTitle: "",
-                testsuiteLabel: "",
-                macIntelResult: "UNTESTED",
-                macArmResult: "UNTESTED",
-                windowsResult: "UNTESTED",
-              })
-            }
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Add test case
-          </Button>
+          <div className="flex items-start gap-2">
+            <BulkImportControls
+              kind="tests"
+              label="test cases"
+              onImported={(rows) => tests.append(rows)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                tests.append({
+                  testcaseId: "",
+                  testcaseTitle: "",
+                  testsuiteLabel: "",
+                  macIntelResult: "UNTESTED",
+                  macArmResult: "UNTESTED",
+                  windowsResult: "UNTESTED",
+                })
+              }
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Add test case
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {tests.fields.length === 0 ? (
@@ -407,7 +432,7 @@ export function ReportForm({ initial, reportId, trend }: Props) {
         {reportId && (
           <>
             <Button asChild variant="ghost" size="sm">
-              <Link href={`/reports/${reportId}`}>
+              <Link href={`${basePath}/${reportId}`}>
                 <Eye className="mr-2 h-4 w-4" />
                 Preview
               </Link>

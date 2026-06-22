@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "../src/lib/password";
 
 type Platform = "MAC_INTEL" | "MAC_ARM" | "WINDOWS";
 type TestOutcome = "PASS" | "FAIL" | "NA" | "UNTESTED";
@@ -6,6 +7,27 @@ type BugPriority = "P0" | "P1" | "P2" | "P3" | "P4";
 type ReportStatus = "DRAFT" | "PUBLISHED";
 
 const prisma = new PrismaClient();
+
+type SeedAdobeApp = {
+  name: string;
+  shortCode: string;
+  iconColor: string;
+  description: string;
+  buildVersion: string;
+};
+
+const ADOBE_APPS: SeedAdobeApp[] = [
+  { name: "Photoshop", shortCode: "Ps", iconColor: "#31a8ff", description: "Raster editing and imaging test coverage.", buildVersion: "27.3.0" },
+  { name: "Illustrator", shortCode: "Ai", iconColor: "#ff9a00", description: "Vector creation, typography, and export validation.", buildVersion: "30.1.0" },
+  { name: "Premiere Pro", shortCode: "Pr", iconColor: "#9999ff", description: "Timeline editing, media import, render, and export testing.", buildVersion: "26.0.0" },
+  { name: "After Effects", shortCode: "Ae", iconColor: "#9999ff", description: "Motion graphics, composition, and render pipeline testing.", buildVersion: "26.0.0" },
+  { name: "InDesign", shortCode: "Id", iconColor: "#ff3366", description: "Layout, print, packaging, and document workflow QA.", buildVersion: "21.2.0" },
+  { name: "Lightroom", shortCode: "Lr", iconColor: "#31a8ff", description: "Photo import, edit, sync, and catalog validation.", buildVersion: "9.1.0" },
+  { name: "Acrobat Pro", shortCode: "Ac", iconColor: "#fa0f00", description: "PDF authoring, review, signing, and export testing.", buildVersion: "25.5.0" },
+  { name: "Adobe Express", shortCode: "Ex", iconColor: "#ff61f6", description: "Template, social creative, and quick-edit workflow QA.", buildVersion: "14.8.0" },
+  { name: "Creative Cloud Desktop", shortCode: "CC", iconColor: "#da1f26", description: "Install, update, account, sync, and app management testing.", buildVersion: "28.9.8" },
+  { name: "Audition", shortCode: "Au", iconColor: "#00e4bb", description: "Audio capture, editing, effects, and export validation.", buildVersion: "26.0.0" },
+];
 
 type SeedTestCase = {
   testcaseId: string;
@@ -125,29 +147,80 @@ async function main() {
     console.log("SEED_AUTO=true and database is empty - seeding...");
   } else {
     console.log("Resetting existing data...");
+    await prisma.auditLog.deleteMany();
+    await prisma.reportOption.deleteMany();
     await prisma.testResult.deleteMany();
     await prisma.bug.deleteMany();
     await prisma.deviceConfiguration.deleteMany();
     await prisma.report.deleteMany();
+    await prisma.userAppAccess.deleteMany();
+    await prisma.adobeApp.deleteMany();
     await prisma.user.deleteMany();
   }
 
-  // Auth was removed; we keep one default user record because Report.createdById
-  // is still a required FK in the schema.
-  const adminName = process.env.SEED_ADMIN_NAME ?? "QA Admin";
+  const apps = await Promise.all(
+    ADOBE_APPS.map((app) =>
+      prisma.adobeApp.create({
+        data: {
+          name: app.name,
+          shortCode: app.shortCode,
+          iconColor: app.iconColor,
+          description: app.description,
+        },
+      }),
+    ),
+  ).then((createdApps) =>
+    createdApps.map((app) => ({
+      ...app,
+      buildVersion: ADOBE_APPS.find((seedApp) => seedApp.shortCode === app.shortCode)?.buildVersion ?? "1.0.0",
+    })),
+  );
+
+  await prisma.reportOption.createMany({
+    data: [
+      ...["MAC_INTEL", "MAC_ARM", "WINDOWS"].map((value) => ({
+        type: "PLATFORM",
+        label: value.replace("_", " "),
+        value,
+      })),
+      ...["Open", "In Progress", "Reopened", "Verify", "Closed", "Resolved", "Done"].map((value) => ({
+        type: "BUG_STATUS",
+        label: value,
+        value,
+      })),
+      ...["P0", "P1", "P2", "P3", "P4"].map((value) => ({
+        type: "BUG_PRIORITY",
+        label: value,
+        value,
+      })),
+    ],
+  });
+
+  const adminName = process.env.SEED_ADMIN_NAME ?? "Admin User";
   const admin = await prisma.user.create({
     data: {
       name: adminName,
-      email: "admin@qa-portal.local",
-      passwordHash: "",
+      email: "admin@adobereport.local",
+      passwordHash: hashPassword("Admin@12345"),
       role: "ADMIN",
     },
   });
 
-  console.log(`Created default user: ${admin.email}`);
+  const qaUser = await prisma.user.create({
+    data: {
+      name: "QA User",
+      email: "qa.user@adobereport.local",
+      passwordHash: hashPassword("User@12345"),
+      role: "QA_USER",
+      appAccess: {
+        create: apps
+          .filter((app) => ["Ps", "Pr", "CC"].includes(app.shortCode))
+          .map((app) => ({ appId: app.id })),
+      },
+    },
+  });
 
-  const product = "Adobe Creative Cloud Desktop";
-  const buildVersion = "28.9.8";
+  console.log(`Created users: ${admin.email}, ${qaUser.email}`);
 
   let bugCounter = 7400;
   type RunningBug = {
@@ -160,117 +233,122 @@ async function main() {
     owner: string | null;
     bornDay: number;
   };
-  const runningBugs: RunningBug[] = [];
-
   const sortedPlan = [...PLAN].sort((a, b) => b.daysAgo - a.daysAgo);
 
-  for (const day of sortedPlan) {
-    for (let i = 0; i < day.closedFromYesterday && runningBugs.length > 0; i++) {
-      const idx = Math.floor(Math.random() * runningBugs.length);
-      runningBugs[idx].status = rand(["Closed", "Resolved", "Done"]);
-    }
+  for (const app of apps) {
+    const runningBugs: RunningBug[] = [];
+    const product = `Adobe ${app.name}`;
 
-    const newRunningBugs: RunningBug[] = [];
-    for (let i = 0; i < day.newBugs; i++) {
-      const platform = Math.random() < 0.85 ? rand(PLATFORMS_ARR) : null;
-      newRunningBugs.push({
-        jiraId: `CCD-${bugCounter++}`,
-        title: rand(BUG_TITLES),
-        status: rand(["Open", "In Progress", "Reopened"]),
-        priority: rand(PRIORITIES),
-        epvFlag: Math.random() < 0.35,
-        platform,
-        owner: Math.random() < 0.7 ? rand(OWNERS) : null,
-        bornDay: day.daysAgo,
+    for (const day of sortedPlan) {
+      for (let i = 0; i < day.closedFromYesterday && runningBugs.length > 0; i++) {
+        const idx = Math.floor(Math.random() * runningBugs.length);
+        runningBugs[idx].status = rand(["Closed", "Resolved", "Done"]);
+      }
+
+      const newRunningBugs: RunningBug[] = [];
+      const appBugPrefix = app.shortCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      for (let i = 0; i < day.newBugs; i++) {
+        const platform = Math.random() < 0.85 ? rand(PLATFORMS_ARR) : null;
+        newRunningBugs.push({
+          jiraId: `${appBugPrefix}-${bugCounter++}`,
+          title: rand(BUG_TITLES).replace("Creative Cloud", app.name),
+          status: rand(["Open", "In Progress", "Reopened"]),
+          priority: rand(PRIORITIES),
+          epvFlag: Math.random() < 0.35,
+          platform,
+          owner: Math.random() < 0.7 ? rand(OWNERS) : null,
+          bornDay: day.daysAgo,
+        });
+      }
+
+      const reportDate = dateNDaysAgo(day.daysAgo);
+      const dateStr = reportDate.toISOString().slice(0, 10);
+
+      const report = await prisma.report.create({
+        data: {
+          appId: app.id,
+          title: `Daily QA Report - ${product} ${app.buildVersion} - ${dateStr}`,
+          productName: product,
+          buildVersion: app.buildVersion,
+          reportDate,
+          preparedBy: rand([adminName, "Priya R.", "Marco D.", "Aiden K."]),
+          summary: `${app.name}: ${day.summary}`,
+          status: day.status,
+          createdById: admin.id,
+        },
       });
-    }
 
-    const reportDate = dateNDaysAgo(day.daysAgo);
-    const dateStr = reportDate.toISOString().slice(0, 10);
+      await prisma.deviceConfiguration.createMany({
+        data: [
+          {
+            reportId: report.id,
+            platform: "MAC_INTEL",
+            osVersion: "macOS 14.6.1 (Sonoma)",
+            processor: "Intel Core i7-9750H @ 2.6GHz",
+            ram: "16 GB",
+            notes: "Reference Intel MBP 2019",
+          },
+          {
+            reportId: report.id,
+            platform: "MAC_ARM",
+            osVersion: "macOS 15.1 (Sequoia)",
+            processor: "Apple M2 Pro 12-core",
+            ram: "32 GB",
+            notes: "MBP 14\" 2023",
+          },
+          {
+            reportId: report.id,
+            platform: "WINDOWS",
+            osVersion: "Windows 11 Pro 23H2 (build 22631.4317)",
+            processor: "Intel Core i7-1260P",
+            ram: "16 GB",
+            notes: "ThinkPad X1 Carbon Gen 11",
+          },
+        ],
+      });
 
-    const report = await prisma.report.create({
-      data: {
-        title: `Daily QA Report - ${product} ${buildVersion} - ${dateStr}`,
-        productName: product,
-        buildVersion,
-        reportDate,
-        preparedBy: rand([adminName, "Priya R.", "Marco D.", "Aiden K."]),
-        summary: day.summary,
-        status: day.status,
-        createdById: admin.id,
-      },
-    });
+      const allBugsForReport = [...runningBugs, ...newRunningBugs];
+      if (allBugsForReport.length > 0) {
+        await prisma.bug.createMany({
+          data: allBugsForReport.map((b) => ({
+            reportId: report.id,
+            jiraId: b.jiraId,
+            title: b.title,
+            status: b.status,
+            priority: b.priority,
+            epvFlag: b.epvFlag,
+            platform: b.platform,
+            isNewToday: b.bornDay === day.daysAgo,
+            owner: b.owner,
+          })),
+        });
+      }
 
-    await prisma.deviceConfiguration.createMany({
-      data: [
-        {
+      await prisma.testResult.createMany({
+        data: SEED_TESTCASES.map((tc) => ({
           reportId: report.id,
-          platform: "MAC_INTEL",
-          osVersion: "macOS 14.6.1 (Sonoma)",
-          processor: "Intel Core i7-9750H @ 2.6GHz",
-          ram: "16 GB",
-          notes: "Reference Intel MBP 2019",
-        },
-        {
-          reportId: report.id,
-          platform: "MAC_ARM",
-          osVersion: "macOS 15.1 (Sequoia)",
-          processor: "Apple M2 Pro 12-core",
-          ram: "32 GB",
-          notes: "MBP 14\" 2023",
-        },
-        {
-          reportId: report.id,
-          platform: "WINDOWS",
-          osVersion: "Windows 11 Pro 23H2 (build 22631.4317)",
-          processor: "Intel Core i7-1260P",
-          ram: "16 GB",
-          notes: "ThinkPad X1 Carbon Gen 11",
-        },
-      ],
-    });
-
-    const allBugsForReport = [...runningBugs, ...newRunningBugs];
-    if (allBugsForReport.length > 0) {
-      await prisma.bug.createMany({
-        data: allBugsForReport.map((b) => ({
-          reportId: report.id,
-          jiraId: b.jiraId,
-          title: b.title,
-          status: b.status,
-          priority: b.priority,
-          epvFlag: b.epvFlag,
-          platform: b.platform,
-          isNewToday: b.bornDay === day.daysAgo,
-          owner: b.owner,
+          testcaseId: tc.testcaseId,
+          testcaseTitle: tc.testcaseTitle.replace("Photoshop", app.name).replace("Premiere Pro", app.name),
+          testsuiteLabel: tc.testsuiteLabel,
+          macIntelResult: pickOutcome(day.outcomeBias),
+          macArmResult: pickOutcome(day.outcomeBias),
+          windowsResult: pickOutcome(day.outcomeBias),
         })),
       });
-    }
 
-    await prisma.testResult.createMany({
-      data: SEED_TESTCASES.map((tc) => ({
-        reportId: report.id,
-        testcaseId: tc.testcaseId,
-        testcaseTitle: tc.testcaseTitle,
-        testsuiteLabel: tc.testsuiteLabel,
-        macIntelResult: pickOutcome(day.outcomeBias),
-        macArmResult: pickOutcome(day.outcomeBias),
-        windowsResult: pickOutcome(day.outcomeBias),
-      })),
-    });
+      runningBugs.push(...newRunningBugs);
 
-    runningBugs.push(...newRunningBugs);
-
-    for (let i = runningBugs.length - 1; i >= 0; i--) {
-      const s = runningBugs[i].status.toLowerCase();
-      if (s === "closed" || s === "resolved" || s === "done") {
-        runningBugs.splice(i, 1);
+      for (let i = runningBugs.length - 1; i >= 0; i--) {
+        const s = runningBugs[i].status.toLowerCase();
+        if (s === "closed" || s === "resolved" || s === "done") {
+          runningBugs.splice(i, 1);
+        }
       }
-    }
 
-    console.log(
-      `Seeded report for ${dateStr} (${day.status}) with ${allBugsForReport.length} bugs, ${SEED_TESTCASES.length} tests`,
-    );
+      console.log(
+        `Seeded ${app.name} report for ${dateStr} (${day.status}) with ${allBugsForReport.length} bugs, ${SEED_TESTCASES.length} tests`,
+      );
+    }
   }
 
   console.log("\nSeed complete.");

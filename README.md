@@ -1,6 +1,6 @@
-# QA Daily Report Portal
+# Adobe Report Studio
 
-An internal Next.js 14 web portal for QA teams to capture daily test data and instantly generate a clean daily report — with charts, summaries, tables, trend graphs, and PDF export.
+An internal Next.js 14 web app for building Adobe test reports from daily QA data — with charts, summaries, tables, trend graphs, and PDF export.
 
 The seed dataset emulates **Adobe Creative Cloud Desktop build 28.9.8** across **Mac Intel / Mac ARM / Windows** so the dashboard, charts, and preview look meaningful out of the box.
 

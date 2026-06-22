@@ -1,6 +1,6 @@
-# QA Daily Report Portal — Project Documentation
+# Adobe Report Studio — Project Documentation
 
-A complete technical overview of the QA Daily Report Portal: what it does, how it is built, how data flows through it, and where to change things.
+A complete technical overview of Adobe Report Studio: what it does, how it is built, how data flows through it, and where to change things.
 
 > For the quickstart and deploy steps, see [`README.md`](./README.md). This document is the deeper architecture + reference guide.
 
@@ -8,7 +8,7 @@ A complete technical overview of the QA Daily Report Portal: what it does, how i
 
 ## 1. Overview
 
-The QA Daily Report Portal is an internal **Next.js 14 (App Router)** web application that lets a QA team capture daily test data and instantly turn it into a polished daily report — complete with KPI cards, trend charts, platform breakdowns, a print-ready preview, and server-side PDF export.
+Adobe Report Studio is an internal **Next.js 14 (App Router)** web application that lets a QA team capture daily test data and instantly turn it into a polished Adobe test report — complete with KPI cards, trend charts, platform breakdowns, a print-ready preview, and server-side PDF export.
 
 The seed dataset models **Adobe Creative Cloud Desktop build 28.9.8** tested across **Mac Intel / Mac ARM / Windows**, so every screen looks meaningful the moment you open it.
 

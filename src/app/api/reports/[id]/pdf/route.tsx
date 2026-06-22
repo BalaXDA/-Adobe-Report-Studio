@@ -2,16 +2,22 @@ import { NextResponse } from "next/server";
 import { renderToStream } from "@react-pdf/renderer";
 import { prisma } from "@/lib/prisma";
 import { ReportPdfDocument } from "@/lib/pdf-document";
+import { getCurrentUser, userCanAccessApp } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const report = await prisma.report.findUnique({
     where: { id: params.id },
     include: { bugs: true, devices: true, testResults: true },
   });
   if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const canAccess = await userCanAccessApp(user.id, user.role, report.appId);
+  if (!canAccess) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const stream = await renderToStream(<ReportPdfDocument report={report} />);
 

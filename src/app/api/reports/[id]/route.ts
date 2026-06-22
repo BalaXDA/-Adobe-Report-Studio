@@ -1,17 +1,34 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { reportSchema } from "@/lib/validators";
+import { getCurrentUser, userCanAccessApp } from "@/lib/auth";
 
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+async function findAccessibleReport(id: string) {
+  const user = await getCurrentUser();
+  if (!user) return { user: null, report: null, unauthorized: true };
+
   const report = await prisma.report.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: { bugs: true, devices: true, testResults: true },
   });
+  if (!report) return { user, report: null, unauthorized: false };
+
+  const canAccess = await userCanAccessApp(user.id, user.role, report.appId);
+  return { user, report: canAccess ? report : null, unauthorized: !canAccess };
+}
+
+export async function GET(_req: Request, { params }: { params: { id: string } }) {
+  const { report, unauthorized } = await findAccessibleReport(params.id);
+  if (unauthorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(report);
 }
 
 export async function PUT(req: Request, { params }: { params: { id: string } }) {
+  const { user, report, unauthorized } = await findAccessibleReport(params.id);
+  if (unauthorized || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
   const body = await req.json();
   const parsed = reportSchema.safeParse(body);
   if (!parsed.success) {
@@ -72,10 +89,33 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     });
   });
 
+  await prisma.auditLog.create({
+    data: {
+      userId: user.id,
+      action: "REPORT_UPDATED",
+      entityType: "Report",
+      entityId: params.id,
+      metadata: JSON.stringify({ appId: report.appId }),
+    },
+  });
+
   return NextResponse.json(updated);
 }
 
 export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+  const { user, report, unauthorized } = await findAccessibleReport(params.id);
+  if (unauthorized || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
   await prisma.report.delete({ where: { id: params.id } });
+  await prisma.auditLog.create({
+    data: {
+      userId: user.id,
+      action: "REPORT_DELETED",
+      entityType: "Report",
+      entityId: params.id,
+      metadata: JSON.stringify({ appId: report.appId }),
+    },
+  });
   return NextResponse.json({ ok: true });
 }

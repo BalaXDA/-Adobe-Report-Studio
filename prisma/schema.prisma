@@ -20,14 +20,48 @@ model User {
   passwordHash String
   // Role: ADMIN | QA | VIEWER
   role         String   @default("QA")
+  active       Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   reports Report[] @relation("UserReports")
+  appAccess UserAppAccess[]
+  auditLogs AuditLog[]
+}
+
+model AdobeApp {
+  id          String   @id @default(cuid())
+  name        String
+  shortCode   String   @unique
+  iconColor   String
+  description String   @default("")
+  logoUrl     String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  reports Report[]
+  userAccess UserAppAccess[]
+  options ReportOption[]
+}
+
+model UserAppAccess {
+  id        String   @id @default(cuid())
+  userId    String
+  appId     String
+  createdAt DateTime @default(now())
+
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  app  AdobeApp @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, appId])
+  @@index([userId])
+  @@index([appId])
 }
 
 model Report {
   id           String   @id @default(cuid())
+  appId        String
   title        String
   productName  String
   buildVersion String
@@ -39,6 +73,7 @@ model Report {
 
   createdById String
   createdBy   User   @relation("UserReports", fields: [createdById], references: [id])
+  app         AdobeApp @relation(fields: [appId], references: [id])
 
   bugs         Bug[]
   devices      DeviceConfiguration[]
@@ -49,6 +84,7 @@ model Report {
 
   @@index([reportDate])
   @@index([status])
+  @@index([appId])
 }
 
 model Bug {
@@ -109,4 +145,35 @@ model TestResult {
   updatedAt DateTime @updatedAt
 
   @@index([reportId])
+}
+
+model ReportOption {
+  id        String   @id @default(cuid())
+  appId     String?
+  type      String
+  label     String
+  value     String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  app AdobeApp? @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  @@index([appId])
+  @@index([type])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entityType])
 }

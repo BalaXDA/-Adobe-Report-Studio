@@ -1,21 +1,26 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getDefaultUser } from "@/lib/default-user";
+import { getCurrentUser, userCanAccessApp } from "@/lib/auth";
 
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const original = await prisma.report.findUnique({
     where: { id: params.id },
     include: { bugs: true, devices: true, testResults: true },
   });
   if (!original) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const canAccess = await userCanAccessApp(user.id, user.role, original.appId);
+  if (!canAccess) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const user = await getDefaultUser();
   const today = new Date();
   today.setHours(9, 30, 0, 0);
 
   const created = await prisma.report.create({
     data: {
       title: `${original.title} (copy)`,
+      appId: original.appId,
       productName: original.productName,
       buildVersion: original.buildVersion,
       reportDate: today,
@@ -59,6 +64,16 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
             owner: b.owner,
           })),
       },
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      userId: user.id,
+      action: "REPORT_DUPLICATED",
+      entityType: "Report",
+      entityId: created.id,
+      metadata: JSON.stringify({ sourceReportId: original.id, appId: original.appId }),
     },
   });
   return NextResponse.json(created, { status: 201 });
