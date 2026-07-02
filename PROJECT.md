@@ -1,5 +1,7 @@
 # Adobe Report Studio — Project Guide
 
+> **AI assistants:** use [`AGENTS.md`](./AGENTS.md) as the canonical context file for any IDE or LLM.
+
 Adobe Report Studio is an internal **Next.js 14 (App Router)** web application for QA teams to capture daily test data per Adobe product and turn it into a polished, shareable report — with KPI dashboards, trend charts, platform breakdowns, a print-ready preview, server-side PDF export, and **bulk Excel import** for bugs, test cases, and device configs.
 
 This build is **multi-app and authenticated**: users sign in, pick an Adobe product workspace (Photoshop, Premiere Pro, Acrobat, …), and work only within the apps they're granted access to. Admins additionally get a console to manage users, apps, dropdown options, and an audit log.

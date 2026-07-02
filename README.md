@@ -1,22 +1,27 @@
 # Adobe Report Studio
 
-An internal Next.js 14 web app for building Adobe test reports from daily QA data — with charts, summaries, tables, trend graphs, and PDF export.
+An internal Next.js 14 web app for building Adobe test reports from daily QA data — with multi-app workspaces, dashboards, Excel bulk import, charts, summaries, trend graphs, and PDF export.
 
-The seed dataset emulates **Adobe Creative Cloud Desktop build 28.9.8** across **Mac Intel / Mac ARM / Windows** so the dashboard, charts, and preview look meaningful out of the box.
+The seed dataset covers **10 Adobe apps** with **15 days** of demo reports across **Mac Intel / Mac ARM / Windows**.
 
-> Auth is intentionally **disabled** in this build — opening the URL drops you straight into the dashboard. Run it on an internal network or behind your own access layer (Vercel password protection, IP allowlist, etc.).
+> **For AI assistants (any IDE / any LLM):** read [`AGENTS.md`](./AGENTS.md) first — it is the canonical project context file.
+>
+> **For full product docs with screenshots:** see [`PROJECT.md`](./PROJECT.md).
 
 ---
 
 ## Run locally — 3 commands, zero external services
 
-No Docker. No Postgres install. No accounts. The default storage is a SQLite file written under `prisma/dev.db`.
+No Docker. No Postgres install. The default storage is a SQLite file written under `prisma/dev.db`.
 
 ```bash
-npm install        # installs deps + runs prisma generate
-npm run setup      # creates the SQLite DB and seeds 15 days of demo data
-npm run dev        # http://localhost:3000
+cp .env.example .env   # DATABASE_URL + AUTH_SECRET
+npm install            # installs deps + runs prisma generate
+npm run setup          # creates the SQLite DB and seeds demo data
+npm run dev            # http://localhost:3000
 ```
+
+Sign in with seeded credentials (see [`AGENTS.md`](./AGENTS.md#quick-start-local) or [`PROJECT.md`](./PROJECT.md)).
 
 > The first run writes `prisma/dev.db` (gitignored). Re-seed any time with `npm run db:reset`.
 
@@ -48,47 +53,14 @@ In your Vercel project: **Storage → Create Database → Neon (Postgres)** (fre
 
 ## What you get
 
-- **Dashboard** — KPIs for the latest report, 7d/15d pass-fail trend, bug trend, platform breakdown, recent reports.
-- **Reports list** — every report with summary counts; preview, edit, duplicate, PDF export.
-- **Create / edit** — single rich form with sections for info, summary, new bugs, devices, detailed test results, and a live-updating platform summary.
-- **Preview** — clean, print-ready view; the same template used for PDF.
-- **PDF export** — server-side render via `@react-pdf/renderer`.
+- **App picker** — choose a product workspace (Photoshop, Premiere Pro, etc.).
+- **Per-app dashboard** — KPIs, 7d/15d pass-fail trend, bug trend, platform breakdown.
+- **Reports** — list, create, edit, preview, duplicate, PDF export per app.
+- **Excel bulk import** — template download + upload for bugs, test cases, and device configs.
+- **Admin console** — users, apps, dropdown options, audit log.
+- **Auth** — cookie sessions with `ADMIN` / `QA` / `VIEWER` roles and per-app access.
 
-## Project layout
-
-```
-prisma/
-  schema.prisma           # SQLite by default; auto-switches to postgresql on Vercel
-  seed.ts                 # 15 days of realistic CCD data
-src/
-  app/
-    (app)/                # Main app layout
-      dashboard/          # KPI dashboard
-      reports/            # List, new, edit, preview
-      settings/           # Lightweight admin overview
-    api/
-      reports/...         # CRUD + duplicate + PDF endpoints
-  components/             # UI primitives, charts, report views
-  lib/
-    default-user.ts       # Lazy-creates a default user for FK requirements
-    prisma.ts             # Singleton Prisma client
-    types.ts              # String-literal unions (Platform, TestOutcome, ...)
-    validators.ts         # Zod schemas for all inputs
-    report-helpers.ts     # Platform summary, trend builder, totals
-    pdf-document.tsx      # @react-pdf/renderer template
-```
-
-## Where to extend
-
-| Want to... | Edit |
-| --- | --- |
-| Add a column to a model | `prisma/schema.prisma` → `npm run db:push` |
-| Change valid values for an enum | `src/lib/types.ts` + `src/lib/validators.ts` |
-| Add a chart | `src/components/charts/trend-charts.tsx` |
-| Change the PDF template | `src/lib/pdf-document.tsx` |
-| Add a new page | `src/app/(app)/your-page/page.tsx` |
-| Tweak business logic | `src/lib/report-helpers.ts` |
-| Re-add login | restore `next-auth`, recreate `src/lib/auth.ts`, wrap `src/app/(app)/layout.tsx` with a session guard |
+See [`AGENTS.md`](./AGENTS.md) for the full route map, data model, and “where to change things” table.
 
 ## Available scripts
 
@@ -118,5 +90,5 @@ Bug `status` is a free-text field; `Closed`, `Resolved`, and `Done` are treated 
 ## Notes
 
 - SQLite is great for local + small teams; for multi-user prod, Postgres is the right call.
-- The app has **no authentication**. Anyone with the URL can read and edit reports — host accordingly.
+- Set a strong `AUTH_SECRET` in production.
 - The seed wipes existing data before inserting. Don't run it against a production DB.

@@ -1,5 +1,7 @@
 # Adobe Report Studio — Project Documentation
 
+> **AI assistants:** prefer [`AGENTS.md`](./AGENTS.md) for up-to-date architecture (multi-app + auth). This document describes an **older single-app, no-auth** build and is kept for reference.
+
 A complete technical overview of Adobe Report Studio: what it does, how it is built, how data flows through it, and where to change things.
 
 > For the quickstart and deploy steps, see [`README.md`](./README.md). This document is the deeper architecture + reference guide.
